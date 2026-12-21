@@ -580,7 +580,7 @@ def transcribe_compatible_audio_path(audio_path: Path, raw_dir: Path, transcript
         entry = entries[index - 1]
         chunk_txt = path_policy.artifact_path(raw_dir, artifact_id, f".chunk-{index:03d}.txt")
         try:
-            segments = parse_asr_response(creator_pipeline.read_json(result_json))
+            segments = parse_asr_response(creator_pipeline.read_json(result_json), allow_empty=True)
         except ASRParseError as error:
             raise ASRParseError(f"{error}; raw response preserved at {result_json}") from error
         atomic_write_text(chunk_txt, render_transcript(segments))
@@ -747,10 +747,13 @@ def transcribe_audio_files(run_dir: Path, env_path: Path | None, strict_asr: boo
 
     audio_paths = []
     for candidate in sorted(audio_dir.iterdir() if audio_dir.exists() else []):
-        path_policy.validate_artifact_id(candidate.stem)
+        if candidate.name.endswith(".manifest.json"):
+            continue
         contained = path_policy.resolve_within(audio_dir, candidate.name)
-        if contained.is_file():
-            audio_paths.append(contained)
+        if not contained.is_file():
+            continue
+        path_policy.validate_artifact_id(contained.stem)
+        audio_paths.append(contained)
     asr_provider = os.environ.get("ALI_ASR_PROVIDER", settings.DEFAULT_ENV["ALI_ASR_PROVIDER"]).lower()
     if asr_provider in {"openai-compatible", "compatible", "qwen-compatible"}:
         concurrency, _max_audio_bytes = validate_asr_memory_budget(os.environ)

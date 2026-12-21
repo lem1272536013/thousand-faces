@@ -125,7 +125,7 @@ def _chat_content(value: object) -> str:
     return " ".join(parts)
 
 
-def parse_compatible_chat(payload: object) -> list[TranscriptSegment]:
+def parse_compatible_chat(payload: object, *, allow_empty: bool = False) -> list[TranscriptSegment]:
     """Parse an OpenAI-compatible chat-completions ASR response."""
 
     if not isinstance(payload, dict) or not isinstance(payload.get("choices"), list):
@@ -147,6 +147,8 @@ def parse_compatible_chat(payload: object) -> list[TranscriptSegment]:
                     provider="compatible_chat",
                 )
             ]
+    if allow_empty:
+        return []
     raise ASRParseError("compatible chat response contains no non-empty message content")
 
 
@@ -176,7 +178,7 @@ def _audio_segment_lists(payload: dict[str, Any]) -> list[list[object]]:
     return segment_lists
 
 
-def parse_audio_transcriptions(payload: object) -> list[TranscriptSegment]:
+def parse_audio_transcriptions(payload: object, *, allow_empty: bool = False) -> list[TranscriptSegment]:
     """Parse a compatible ``/audio/transcriptions`` JSON response."""
 
     if not isinstance(payload, dict):
@@ -225,10 +227,12 @@ def parse_audio_transcriptions(payload: object) -> list[TranscriptSegment]:
                 provider="audio_transcriptions",
             )
         ]
+    if allow_empty:
+        return []
     raise ASRParseError("audio-transcriptions response contains no non-empty transcript")
 
 
-def parse_dashscope(payload: object) -> list[TranscriptSegment]:
+def parse_dashscope(payload: object, *, allow_empty: bool = False) -> list[TranscriptSegment]:
     """Parse a DashScope transcription result containing transcripts/sentences."""
 
     if not isinstance(payload, dict) or not isinstance(payload.get("transcripts"), list):
@@ -274,19 +278,21 @@ def parse_dashscope(payload: object) -> list[TranscriptSegment]:
             source_index += 1
 
     if not segments:
+        if allow_empty:
+            return []
         raise ASRParseError("DashScope response contains no non-empty transcript sentences")
     return _sort_segments(segments)
 
 
-def parse_asr_response(payload: object) -> list[TranscriptSegment]:
+def parse_asr_response(payload: object, *, allow_empty: bool = False) -> list[TranscriptSegment]:
     """Dispatch a response only when it matches one supported provider structure."""
 
     if isinstance(payload, dict) and isinstance(payload.get("choices"), list):
-        return parse_compatible_chat(payload)
+        return parse_compatible_chat(payload, allow_empty=allow_empty)
     if isinstance(payload, dict) and isinstance(payload.get("transcripts"), list):
-        return parse_dashscope(payload)
+        return parse_dashscope(payload, allow_empty=allow_empty)
     if isinstance(payload, dict) and (_audio_segment_lists(payload) or isinstance(payload.get("text"), str)):
-        return parse_audio_transcriptions(payload)
+        return parse_audio_transcriptions(payload, allow_empty=allow_empty)
 
     keys = ", ".join(sorted(str(key) for key in payload)) if isinstance(payload, dict) else type(payload).__name__
     raise ASRParseError(f"unrecognized ASR response structure (top-level keys/type: {keys or 'empty'})")

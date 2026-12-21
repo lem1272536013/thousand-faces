@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from asr_parsers import TranscriptMergeError
 import run_creator_skill_build as runner
 
 
@@ -190,3 +191,75 @@ def test_chunked_transcription_writes_global_timeline_and_separate_source_map(
     assert all("text" not in item for item in source_map["segments"])
     assert result["segment_map"] == str(segment_map_path)
     assert result["chunks_manifest"] == str(runner.chunk_manifest_path(audio_path, chunks_dir))
+
+
+def test_chunked_transcription_tolerates_silent_trailing_chunk_but_fails_when_all_empty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run_case(base: Path, payloads: dict[str, dict[str, object]]) -> tuple[dict, Path]:
+        audio_path = base / "audio" / "source.mp3"
+        audio_path.parent.mkdir(parents=True)
+        audio_path.write_bytes(b"synthetic source audio")
+        raw_dir = base / "transcripts" / "raw_json"
+        chunks_dir = raw_dir / "chunks"
+        chunks_dir.mkdir(parents=True)
+        transcript_path = base / "transcripts" / "source.txt"
+        chunks = [chunks_dir / "source.chunk-000.mp3", chunks_dir / "source.chunk-001.mp3"]
+        for index, path in enumerate(chunks):
+            path.write_bytes(f"chunk-{index}".encode())
+        source_hash = hashlib.sha256(audio_path.read_bytes()).hexdigest()
+        runner.creator_pipeline.write_json(
+            runner.chunk_manifest_path(audio_path, chunks_dir),
+            {
+                "schema_version": 1,
+                "status": "complete",
+                "source_audio": str(audio_path),
+                "source_audio_sha256": source_hash,
+                "source_duration_ms": 122000,
+                "segment_seconds": 120,
+                "chunks": [
+                    {
+                        "chunk_index": 0,
+                        "path": str(chunks[0]),
+                        "start_ms": 0,
+                        "end_ms": 120000,
+                        "duration_ms": 120000,
+                    },
+                    {
+                        "chunk_index": 1,
+                        "path": str(chunks[1]),
+                        "start_ms": 120000,
+                        "end_ms": 122000,
+                        "duration_ms": 2000,
+                    },
+                ],
+            },
+        )
+        monkeypatch.setattr(runner, "split_audio_for_asr", lambda *_: chunks)
+
+        def fake_provider(args: object) -> None:
+            input_name = Path(str(getattr(args, "input"))).name
+            runner.creator_pipeline.write_json(Path(str(getattr(args, "output"))), payloads[input_name])
+
+        monkeypatch.setattr(runner.provider_adapters, "transcribe_compatible_audio_file", fake_provider)
+        result = runner.transcribe_compatible_audio_path(audio_path, raw_dir, transcript_path)
+        return result, transcript_path
+
+    _result, transcript_path = run_case(
+        tmp_path / "trailing-silence",
+        {
+            "source.chunk-000.mp3": {"text": "主要口播内容。"},
+            "source.chunk-001.mp3": {"text": "", "language": None},
+        },
+    )
+    assert transcript_path.read_text(encoding="utf-8").strip() == "主要口播内容。"
+
+    with pytest.raises(TranscriptMergeError, match="no segments"):
+        run_case(
+            tmp_path / "all-empty",
+            {
+                "source.chunk-000.mp3": {"text": ""},
+                "source.chunk-001.mp3": {"text": ""},
+            },
+        )
