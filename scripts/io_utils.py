@@ -20,7 +20,7 @@ def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> N
     try:
         file_descriptor, temporary_name = tempfile.mkstemp(
             dir=target.parent,
-            prefix=f".{target.name}.",
+            prefix=".tmp-",
             suffix=".tmp",
         )
         temporary_path = Path(temporary_name)

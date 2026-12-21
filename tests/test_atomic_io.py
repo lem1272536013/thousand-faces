@@ -94,3 +94,42 @@ def test_all_shared_json_writers_use_the_single_atomic_implementation(project_ro
         if direct_json_write.search(path.read_text(encoding="utf-8"))
     ]
     assert offenders == []
+
+
+def test_atomic_write_text_uses_short_temp_name_for_long_targets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io_utils
+
+    filename = "transcript_signal_matrix_extended_artifact_name.md.manifest.json"
+    target = tmp_path / filename
+    observed_names: list[str] = []
+    real_replace = io_utils.os.replace
+
+    def observed_replace(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+        source_path = Path(source)
+        assert source_path.parent == Path(destination).parent
+        observed_names.append(source_path.name)
+        real_replace(source, destination)
+
+    monkeypatch.setattr(io_utils.os, "replace", observed_replace)
+
+    io_utils.atomic_write_text(target, "长文件名写入测试\n")
+
+    assert target.read_text(encoding="utf-8") == "长文件名写入测试\n"
+    assert len(observed_names) == 1
+    assert len(observed_names[0]) <= 24
+
+    if len(str(tmp_path)) <= 180:
+        deep_dir = tmp_path / "deep"
+        deep_file = "transcript_signal_matrix.md.manifest.json"
+        # 目标路径长度控制在约 248 字符（< Windows MAX_PATH 260），
+        # 若继续在临时文件名前拼入完整 target.name 就会超过 260 字符。
+        pad_len = 248 - len(str(deep_dir)) - 1 - len(deep_file) - 1
+        if pad_len > 0:
+            nested_dir = deep_dir / ("a" * pad_len)
+            deep_target = nested_dir / deep_file
+            assert len(str(deep_target)) == 248
+            io_utils.atomic_write_text(deep_target, "深路径写入测试\n")
+            assert deep_target.read_text(encoding="utf-8") == "深路径写入测试\n"

@@ -249,3 +249,25 @@ def test_create_run_records_offline_execution_mode(run_root: Path) -> None:
     payload = creator_pipeline.read_json(run_dir / "input.json")
 
     assert payload["execution_mode"] == "offline_transcripts"
+
+
+def test_write_run_summary_excludes_manifest_sidecars_from_artifact_counts(
+    tmp_path: Path,
+) -> None:
+    run_dir = tmp_path / "run"
+    audio_dir = run_dir / "media" / "audio"
+    raw_dir = run_dir / "transcripts" / "raw_json"
+    audio_dir.mkdir(parents=True)
+    raw_dir.mkdir(parents=True)
+
+    (audio_dir / "video-001.mp3").write_bytes(b"audio")
+    (audio_dir / "video-001.mp3.manifest.json").write_text("{}", encoding="utf-8")
+    (raw_dir / "video-001.json").write_text("{}", encoding="utf-8")
+    (raw_dir / "video-001.json.manifest.json").write_text("{}", encoding="utf-8")
+    (raw_dir / "video-001.chunks.manifest.json").write_text("{}", encoding="utf-8")
+
+    summary_path = creator_pipeline.write_run_summary(run_dir)
+    summary = creator_pipeline.read_json(summary_path)
+
+    assert summary["artifacts"]["audio"] == 1
+    assert summary["artifacts"]["asr_raw_json"] == 1
