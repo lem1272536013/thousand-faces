@@ -181,3 +181,12 @@ def test_unknown_response_fails_without_creating_transcript_and_preserves_raw_js
 
     assert input_path.read_text(encoding="utf-8") == raw_document
     assert not output_path.exists()
+
+
+def test_allow_empty_permits_valid_silent_response_but_still_rejects_unknown_schema() -> None:
+    assert parse_asr_response({"text": ""}, allow_empty=True) == []
+    assert parse_asr_response({"text": "   ", "language": None}, allow_empty=True) == []
+    with pytest.raises(ASRParseError, match="no non-empty transcript"):
+        parse_asr_response({"text": ""})
+    with pytest.raises(ASRParseError, match="unrecognized ASR response structure"):
+        parse_asr_response({"status": "ok"}, allow_empty=True)

@@ -291,7 +291,13 @@ def write_run_summary(
 ) -> Path:
     def count_glob(relative: str, pattern: str) -> int:
         root = run_dir / relative
-        return len(list(root.glob(pattern))) if root.exists() else 0
+        if not root.exists():
+            return 0
+        return sum(
+            1
+            for path in root.glob(pattern)
+            if path.is_file() and not path.name.endswith(".manifest.json")
+        )
 
     summary = {
         "run_dir": str(run_dir),

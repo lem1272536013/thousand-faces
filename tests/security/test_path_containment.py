@@ -225,3 +225,39 @@ def test_reusable_chunk_manifest_rejects_external_recorded_path(tmp_path: Path) 
     )
 
     assert runner.reusable_chunk_paths(audio_path, chunks_dir, source_hash, 240000, 120) == []
+
+
+def test_transcribe_audio_files_skips_manifest_sidecars_and_rejects_unsafe_audio_stem(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_dir = tmp_path / "run"
+    audio_dir = run_dir / "media" / "audio"
+    audio_dir.mkdir(parents=True)
+    (run_dir / "logs").mkdir()
+    valid_audio = audio_dir / "7720467023859289370.mp3"
+    valid_audio.write_bytes(b"audio")
+    (audio_dir / "7720467023859289370.mp3.manifest.json").write_text("{}", encoding="utf-8")
+
+    called: list[str] = []
+
+    def fake_transcribe(
+        audio_path: Path,
+        _raw_dir: Path,
+        _transcript_dir: Path,
+        _strict_asr: bool,
+    ) -> dict[str, Any]:
+        called.append(audio_path.name)
+        return {"audio": str(audio_path), "status": "transcribed"}
+
+    monkeypatch.setattr(runner, "transcribe_one_audio", fake_transcribe)
+
+    rows = runner.transcribe_audio_files(run_dir, None, False)
+
+    assert called == ["7720467023859289370.mp3"]
+    assert len(rows) == 1
+    assert rows[0]["status"] == "transcribed"
+
+    (audio_dir / "Unsafe ID.mp3").write_bytes(b"audio")
+    with pytest.raises(path_policy.VideoIdError, match="ARTIFACT_ID_INVALID"):
+        runner.transcribe_audio_files(run_dir, None, False)
